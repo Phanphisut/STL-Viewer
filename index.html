@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STL Viewer</title>
+<meta name="description" content="A web app for opening STL 3D model files in the browser. Add files or a whole folder, or drag them in, and they appear as rotatable 3D models with a list of parts, size, triangle count, volume and a print bed size check. Works like a simple online STL viewer or slicer preview on a dark blue workspace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&family=Noto+Sans+Thai:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--panel:#0f2f52;--line:#1f4672;--ink:#f2f7fb;--mute:#9fc0dc;--sky:#8fd3ff;--pink:#ff5c8a;--warn:#ffcf6b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Hanken Grotesk","Noto Sans Thai",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh}
+.stage{position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.bar{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;pointer-events:none}
+.bar>*{pointer-events:auto}
+h1{font-weight:300;font-size:clamp(24px,3vw,34px);line-height:1.05;margin:0 12px 0 4px}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px;display:inline-flex;align-items:center;gap:6px}
+.btn.main{background:var(--sky);color:#0a2540;border-color:var(--sky);font-weight:600}
+.btn[aria-pressed=true]{border-color:var(--sky);color:var(--sky)}
+.views{position:absolute;left:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;pointer-events:none}
+.empty div{border:2px dashed var(--line);border-radius:16px;padding:32px 28px;max-width:440px;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-size:20px;font-weight:600;margin-bottom:6px}
+.drop{position:absolute;inset:8px;border:3px dashed var(--sky);border-radius:16px;background:#0a254099;display:none;place-items:center;font-size:22px}
+.drag .drop{display:grid}
+#prog{position:absolute;right:12px;bottom:12px;color:var(--mute);font-size:14px}
+</style>
+<div class="app">
+<div class="stage" id="stage">
+  <canvas id="c"></canvas>
+  <div class="empty" id="empty"><div><b>ลากไฟล์ .stl มาวางตรงนี้</b>หรือกด “เพิ่มไฟล์” / “เพิ่มโฟลเดอร์” ด้านบน เปิดได้หลายไฟล์พร้อมกัน ไฟล์ถูกอ่านในเบราว์เซอร์เท่านั้น ไม่ได้อัปโหลดไปไหน</div></div>
+  <div class="bar">
+    <h1>STL Viewer</h1>
+    <button class="btn main" id="addF" type="button">+ เพิ่มไฟล์</button>
+    <button class="btn" id="addD" type="button">+ เพิ่มโฟลเดอร์</button>
+    <button class="btn" id="arr" type="button" aria-pressed="true">จัดเรียง</button>
+    <button class="btn" id="wire" type="button" aria-pressed="false">โครงลวด</button>
+    <input type="file" id="fF" accept=".stl,.STL" multiple hidden>
+    <input type="file" id="fD" webkitdirectory multiple hidden>
+  </div>
+  <div class="views">
+    <button class="btn" data-v="fit" type="button">ดูทั้งหมด</button>
+    <button class="btn" data-v="top" type="button">บน</button>
+    <button class="btn" data-v="front" type="button">หน้า</button>
+    <button class="btn" data-v="side" type="button">ข้าง</button>
+  </div>
+  <div id="prog"></div>
+  <div class="drop">ปล่อยไฟล์เพื่อเปิด</div>
+</div>
+<style>
+.side{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px}
+.card h2{font-size:14px;font-weight:600;color:var(--sky);margin:0 0 8px}
+.info b{font-size:17px;display:block;word-break:break-all}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px;margin-top:6px}
+.kv span:nth-child(odd){color:var(--mute)}
+.over{color:var(--pink)}
+.rot{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.rot .btn{min-height:38px;padding:0 10px;font-size:14px}
+.bed{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.bed input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:0 8px;font-size:16px}
+.bed label{font-size:12px;color:var(--mute)}
+.grp{font-size:13px;color:var(--mute);margin:10px 0 4px;word-break:break-all}
+.row{display:flex;align-items:center;gap:6px;border-radius:6px;padding:2px 4px}
+.row.sel{background:#183e66}
+.row .n{flex:1;background:none;border:0;text-align:left;padding:8px 2px;font-size:14px;word-break:break-all}
+.row .i{background:none;border:0;min-width:36px;min-height:36px;border-radius:6px;color:var(--mute)}
+.row .i:hover{background:#1f4672;color:var(--ink)}
+.sw{width:12px;height:12px;border-radius:3px;flex:none}
+.row.hid .n{opacity:.45}
+.tot{font-size:14px;color:var(--mute)}
+@media(max-width:820px){.app{grid-template-columns:1fr;grid-template-rows:64vh auto;height:auto}.side{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<aside class="side">
+  <div class="card info" id="info"><b>ยังไม่ได้เลือกชิ้น</b><span class="tot">แตะชิ้นในภาพหรือชื่อในรายการ</span></div>
+  <div class="card">
+    <h2>ขนาดฐานพิมพ์ (มม.)</h2>
+    <div class="bed">
+      <div><label for="bx">กว้าง X</label><input id="bx" type="number" min="10" value="220"></div>
+      <div><label for="by">ลึก Y</label><input id="by" type="number" min="10" value="220"></div>
+      <div><label for="bz">สูง Z</label><input id="bz" type="number" min="10" value="250"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>ไฟล์ที่เปิด</h2>
+    <div class="tot" id="tot">ยังไม่มีไฟล์</div>
+    <div id="list"></div>
+    <div class="rot" id="allBtns" hidden>
+      <button class="btn" id="showAll" type="button">แสดงทั้งหมด</button>
+      <button class="btn" id="clear" type="button">ลบทั้งหมด</button>
+    </div>
+  </div>
+</aside>
+</div>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="vendor/STLLoader.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const PAL=[0x8fd3ff,0xf2f7fb,0xffcf6b,0xb7a6ff,0x7ee0b5,0xff9fb8,0xffb37a,0x9ad0ff];
+const parts=[];let sel=null,arranged=true,wire=false,uid=0;
+const stage=$("stage"),canvas=$("c");
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0a2540);
+const camera=new THREE.PerspectiveCamera(40,1,0.5,20000);camera.position.set(300,300,300);
+const ctl=new THREE.OrbitControls(camera,canvas);ctl.enableDamping=true;
+scene.add(new THREE.HemisphereLight(0xdfefff,0x0a2540,0.9));
+const dl=new THREE.DirectionalLight(0xffffff,0.8);dl.position.set(300,600,400);scene.add(dl);
+let grid=new THREE.GridHelper(1000,50,0x1f4672,0x163a60);scene.add(grid);
+const root=new THREE.Group();scene.add(root);
+const loader=new THREE.STLLoader();
+function size(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+const ro=new ResizeObserver(size);ro.observe(stage);
+
+function bedSize(){return [+$("bx").value||220,+$("by").value||220,+$("bz").value||250]}
+function volume(g){const p=g.attributes.position.array;let v=0;
+ for(let i=0;i<p.length;i+=9)v+=p[i]*(p[i+4]*p[i+8]-p[i+5]*p[i+7])-p[i+1]*(p[i+3]*p[i+8]-p[i+5]*p[i+6])+p[i+2]*(p[i+3]*p[i+7]-p[i+4]*p[i+6]);
+ return Math.abs(v)/6000}
+function prep(p){// geometry in STL coords (Z up). Mesh rotated so Z becomes up in three.js (Y up).
+ const g=p.mesh.geometry;g.computeBoundingBox();const b=g.boundingBox;
+ p.dims=[b.max.x-b.min.x,b.max.y-b.min.y,b.max.z-b.min.z]}
+function ground(p){// put lowest point on the floor, keep x/z
+ p.mesh.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(p.mesh);p.mesh.position.y-=b.min.y}
+function layout(){
+ if(!arranged){parts.forEach(p=>{p.mesh.position.set(0,0,0);p.mesh.rotation.copy(p.rot)});return}
+ const vis=parts;let x=0,z=0,row=0;const gap=20,maxW=Math.max(400,Math.sqrt(vis.reduce((s,p)=>s+(p.w+gap)*(p.d+gap),0))*1.3);
+ vis.forEach(p=>{p.mesh.rotation.copy(p.rot);p.mesh.position.set(0,0,0);p.mesh.updateMatrixWorld(true);
+  const b=new THREE.Box3().setFromObject(p.mesh),w=b.max.x-b.min.x,d=b.max.z-b.min.z;p.w=w;p.d=d;
+  if(x>0&&x+w>maxW){x=0;z+=row+gap;row=0}
+  p.mesh.position.set(x-b.min.x,-b.min.y,z-b.min.z);x+=w+gap;row=Math.max(row,d)});
+ root.position.set(0,0,0);root.updateMatrixWorld(true);const all=new THREE.Box3().setFromObject(root);if(!all.isEmpty()){const c=all.getCenter(new THREE.Vector3());root.position.set(-c.x,0,-c.z)}root.updateMatrixWorld(true);
+}
+function fit(dir){root.updateMatrixWorld(true);const b=new THREE.Box3();(sel&&dir==="sel"?[sel]:parts).forEach(p=>{if(p.mesh.visible)b.expandByObject(p.mesh)});
+ if(b.isEmpty())return;const c=b.getCenter(new THREE.Vector3()),r=Math.max(b.getSize(new THREE.Vector3()).length()/2,5);
+ const v={top:[0,1,0.001],front:[0,0.15,1],side:[1,0.15,0]}[dir]||[0.6,0.7,1];
+ const d=new THREE.Vector3(...v).normalize().multiplyScalar(r/Math.sin(camera.fov*Math.PI/360)*0.95);
+ ctl.target.copy(c);camera.position.copy(c).add(d);camera.near=r/200;camera.far=r*80;camera.updateProjectionMatrix();
+ const gs=Math.max(200,Math.ceil(r*4/100)*100);scene.remove(grid);grid=new THREE.GridHelper(gs,gs/20,0x1f4672,0x163a60);grid.position.y=0;scene.add(grid)}
+function fmt(n){return n>=100?n.toFixed(0):n.toFixed(1)}
+function worldDims(p){p.mesh.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(p.mesh),s=b.getSize(new THREE.Vector3());return [s.x,s.z,s.y]}// x, depth, height
+function fits(d){const bed=bedSize();return d[0]<=bed[0]&&d[1]<=bed[1]&&d[2]<=bed[2]||d[1]<=bed[0]&&d[0]<=bed[1]&&d[2]<=bed[2]}
+function renderInfo(){
+ if(!sel){$("info").innerHTML='<b>ยังไม่ได้เลือกชิ้น</b><span class="tot">แตะชิ้นในภาพหรือชื่อในรายการ</span>';return}
+ const p=sel,d=worldDims(p),ok=fits(d);
+ $("info").innerHTML=`<b>${esc(p.name)}</b><div class="kv">
+ <span>ขนาด</span><span>${d.map(fmt).join(" × ")} มม.</span>
+ <span>สามเหลี่ยม</span><span>${p.tris.toLocaleString()}</span>
+ <span>ปริมาตร</span><span>${p.vol.toFixed(1)} ซม³</span>
+ <span>ไฟล์</span><span>${(p.bytes/1e6).toFixed(2)} MB</span>
+ <span>ฐานพิมพ์</span><span class="${ok?"":"over"}">${ok?"ใส่ได้ในท่านี้":"ใหญ่กว่าฐานพิมพ์ในท่านี้"}</span></div>
+ <div class="rot"><button class="btn" data-r="x" type="button">หมุน X 90°</button><button class="btn" data-r="y" type="button">หมุน Y 90°</button><button class="btn" data-r="z" type="button">หมุน Z 90°</button><button class="btn" data-r="reset" type="button">คืนท่าเดิม</button><button class="btn" data-r="focus" type="button">ซูมชิ้นนี้</button></div>`}
+function renderList(){
+ const tot=parts.reduce((s,p)=>s+p.tris,0);$("tot").textContent=parts.length?`${parts.length} ไฟล์ · ${tot.toLocaleString()} สามเหลี่ยม · รวม ${parts.reduce((s,p)=>s+p.vol,0).toFixed(0)} ซม³`:"ยังไม่มีไฟล์";
+ $("allBtns").hidden=!parts.length;$("empty").style.display=parts.length?"none":"";
+ const groups={};parts.forEach(p=>(groups[p.group]=groups[p.group]||[]).push(p));
+ $("list").innerHTML=Object.keys(groups).sort().map(g=>(g?`<div class="grp">${esc(g)}</div>`:"")+groups[g].map(p=>
+  `<div class="row${p===sel?" sel":""}${p.mesh.visible?"":" hid"}" data-id="${p.id}"><span class="sw" style="background:#${p.color.toString(16).padStart(6,"0")}"></span><button class="n" type="button" data-a="pick">${esc(p.name)}</button><button class="i" type="button" data-a="vis" aria-label="${p.mesh.visible?"ซ่อน":"แสดง"} ${esc(p.name)}">${p.mesh.visible?"◉":"○"}</button><button class="i" type="button" data-a="del" aria-label="ลบ ${esc(p.name)}">✕</button></div>`).join("")).join("")}
+function pick(p,focus){sel=p;parts.forEach(q=>q.mesh.material.emissive.setHex(q===p?0x5a1030:0));renderInfo();renderList();if(focus&&p)fit("sel")}
+function refresh(){layout();renderInfo();renderList()}
+
+async function addFiles(files){
+ const list=[...files].filter(f=>/\.stl$/i.test(f.name));if(!list.length){$("prog").textContent="ไม่พบไฟล์ .stl";return}
+ let n=0,bad=[];const first=!parts.length;
+ for(const f of list){n++;$("prog").textContent=`กำลังอ่าน ${n}/${list.length}: ${f.name}`;
+  try{const buf=await f.arrayBuffer();const g=loader.parse(buf);if(!g.attributes.position||!g.attributes.position.count)throw 0;
+   g.computeVertexNormals();
+   const color=PAL[uid%PAL.length];
+   const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:0.6,metalness:0.05,flatShading:false,wireframe:wire}));
+   const path=f.webkitRelativePath||f.relPath||"",parts_=path.split("/");
+   const p={id:++uid,name:f.name,group:parts_.length>1?parts_.slice(0,-1).join("/"):"",mesh,color,bytes:f.size,tris:g.attributes.position.count/3,vol:volume(g),rot:new THREE.Euler(-Math.PI/2,0,0)};
+   mesh.userData.p=p;root.add(mesh);parts.push(p);
+   await new Promise(r=>setTimeout(r,0));
+  }catch(e){bad.push(f.name)}}
+ $("prog").textContent=bad.length?`อ่านไม่ได้ ${bad.length} ไฟล์: ${bad.join(", ")}`:"";
+ parts.sort((a,b)=>(a.group+a.name).localeCompare(b.group+b.name));
+ refresh();if(first||parts.length===list.length)fit();
+}
+// UI
+$("addF").onclick=()=>$("fF").click();$("addD").onclick=()=>$("fD").click();
+$("fF").onchange=e=>{addFiles(e.target.files);e.target.value=""};
+$("fD").onchange=e=>{addFiles(e.target.files);e.target.value=""};
+$("arr").onclick=()=>{arranged=!arranged;$("arr").setAttribute("aria-pressed",arranged);$("arr").textContent=arranged?"จัดเรียง":"ตำแหน่งในไฟล์";if(!arranged)root.position.set(0,0,0);refresh();fit()};
+$("wire").onclick=()=>{wire=!wire;$("wire").setAttribute("aria-pressed",wire);parts.forEach(p=>p.mesh.material.wireframe=wire)};
+document.querySelector(".views").onclick=e=>{const b=e.target.closest("[data-v]");if(b)fit(b.dataset.v)};
+["bx","by","bz"].forEach(i=>$(i).addEventListener("input",renderInfo));
+$("showAll").onclick=()=>{parts.forEach(p=>p.mesh.visible=true);renderList()};
+$("clear").onclick=()=>{parts.splice(0).forEach(p=>{root.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose()});sel=null;root.position.set(0,0,0);refresh()};
+$("list").onclick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const p=parts.find(q=>q.id==b.closest(".row").dataset.id);if(!p)return;
+ if(b.dataset.a==="pick")pick(p,true);
+ else if(b.dataset.a==="vis"){p.mesh.visible=!p.mesh.visible;renderList()}
+ else{root.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();parts.splice(parts.indexOf(p),1);if(sel===p)sel=null;refresh()}};
+$("info").onclick=e=>{const b=e.target.closest("[data-r]");if(!b||!sel)return;const r=b.dataset.r;
+ if(r==="focus"){fit("sel");return}
+ if(r==="reset")sel.rot=new THREE.Euler(-Math.PI/2,0,0);
+ else{const q=new THREE.Quaternion().setFromEuler(sel.rot),ax={x:[1,0,0],y:[0,1,0],z:[0,0,1]}[r];
+  q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...ax),Math.PI/2));sel.rot=new THREE.Euler().setFromQuaternion(q)}
+ refresh();fit("sel")};
+// picking in 3D
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let down=null;
+canvas.addEventListener("pointerdown",e=>down=[e.clientX,e.clientY]);
+canvas.addEventListener("pointerup",e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=canvas.getBoundingClientRect();
+ ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,camera);
+ const h=ray.intersectObjects(parts.filter(p=>p.mesh.visible).map(p=>p.mesh))[0];pick(h?h.object.userData.p:null,false)});
+// drag & drop (files and folders)
+async function walk(entry,path,out){if(entry.isFile){const f=await new Promise((res,rej)=>entry.file(res,rej));f.relPath=path+f.name;out.push(f)}
+ else if(entry.isDirectory){const rd=entry.createReader();let batch;do{batch=await new Promise((res,rej)=>rd.readEntries(res,rej));for(const e of batch)await walk(e,path+entry.name+"/",out)}while(batch.length)}}
+let dc=0;stage.addEventListener("dragenter",e=>{e.preventDefault();dc++;stage.classList.add("drag")});
+stage.addEventListener("dragleave",()=>{if(--dc<=0){dc=0;stage.classList.remove("drag")}});
+stage.addEventListener("dragover",e=>e.preventDefault());
+stage.addEventListener("drop",async e=>{e.preventDefault();dc=0;stage.classList.remove("drag");
+ const items=[...(e.dataTransfer.items||[])].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+ if(items.length){const out=[];for(const it of items)await walk(it,"",out);addFiles(out)}else addFiles(e.dataTransfer.files)});
+// desktop app (Electron): open files from double-click / menu
+if(window.stlApp){
+ stlApp.onOpenPaths(async paths=>{const files=[];
+  for(const p of paths){try{const r=await stlApp.readStl(p);const f=new File([r.data],r.name);f.relPath=r.group+"/"+r.name;files.push(f)}catch(e){}}
+  addFiles(files)});
+ stlApp.onMenu(ch=>{if(ch==="menu-open-files")$("fF").click();else if(ch==="menu-open-folder")$("fD").click();else $("clear").click()});
+}
+function loop(){ctl.update();renderer.render(scene,camera);requestAnimationFrame(loop)}
+size();loop();renderList();
+}
+</script>
+</body>
+</html>

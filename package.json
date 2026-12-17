@@ -1,0 +1,68 @@
+{
+  "name": "stl-viewer",
+  "productName": "STL Viewer",
+  "version": "1.0.0",
+  "description": "เปิดไฟล์ STL และดูเป็น 3D",
+  "author": "PHAD",
+  "license": "MIT",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "npx --yes http-server . -p 5501 -c-1 -o",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8",
+    "resedit": "1.7.2"
+  },
+  "build": {
+    "appId": "com.phad.stlviewer",
+    "productName": "STL Viewer",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "vendor/**",
+      "electron/**",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "STL-Viewer-Setup-${version}.exe",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "STL Viewer",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "fileAssociations": [
+      {
+        "ext": "stl",
+        "name": "STL 3D Model",
+        "description": "STL 3D Model",
+        "icon": "build/icon.ico",
+        "role": "Viewer"
+      }
+    ],
+    "afterPack": "scripts/afterPack.js"
+  }
+}
